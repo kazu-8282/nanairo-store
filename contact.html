@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>お問い合わせ | ナナイロオンラインストア</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;500&family=Noto+Sans+JP:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --ink: #1a1a1a;
+    --ink-light: #555;
+    --ink-muted: #999;
+    --border: #e0ddd8;
+    --bg: #faf9f7;
+    --bg-warm: #f3f1ec;
+    --accent: #2c5f8a;
+    --accent-light: #e8f0f7;
+  }
+
+  body {
+    font-family: 'Noto Sans JP', sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    font-weight: 300;
+    line-height: 1.8;
+  }
+
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 0 40px;
+    background: #fff;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .header-inner {
+    max-width: 900px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+  }
+
+  .logo {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--ink);
+    text-decoration: none;
+    letter-spacing: 0.05em;
+  }
+
+  nav { display: flex; gap: 32px; }
+  nav a {
+    font-size: 13px;
+    color: var(--ink-light);
+    text-decoration: none;
+    letter-spacing: 0.04em;
+    transition: color 0.2s;
+  }
+  nav a:hover, nav a.active { color: var(--accent); }
+
+  .hero {
+    background: var(--bg-warm);
+    border-bottom: 1px solid var(--border);
+    padding: 60px 40px 50px;
+    text-align: center;
+  }
+
+  .hero-label {
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  .hero h1 {
+    font-family: 'Noto Serif JP', serif;
+    font-size: 28px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    color: var(--ink);
+  }
+
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 60px 40px 80px;
+  }
+
+  .section-label {
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .contact-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+
+  .contact-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 22px;
+  }
+
+  .contact-card .card-label {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--ink-muted);
+    margin-bottom: 6px;
+  }
+
+  .contact-card .card-value {
+    font-size: 15px;
+    color: var(--ink);
+    font-weight: 400;
+  }
+
+  .contact-card .card-value.email {
+    color: var(--accent);
+    font-size: 13px;
+    word-break: break-all;
+  }
+
+  .contact-card .card-sub {
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin-top: 4px;
+  }
+
+  .note-box {
+    background: var(--accent-light);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    padding: 18px 22px;
+    margin-top: 8px;
+  }
+
+  .note-box p {
+    font-size: 13px;
+    color: var(--ink-light);
+    line-height: 1.9;
+  }
+
+  footer {
+    border-top: 1px solid var(--border);
+    background: #fff;
+    padding: 24px 40px;
+    text-align: center;
+  }
+
+  footer p {
+    font-size: 12px;
+    color: var(--ink-muted);
+    letter-spacing: 0.05em;
+  }
+
+  @media (max-width: 600px) {
+    header, .hero { padding-left: 20px; padding-right: 20px; }
+    main { padding: 40px 20px 60px; }
+    nav { gap: 20px; }
+    .contact-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <a href="about.html" class="logo">ナナイロオンラインストア</a>
+    <nav>
+      <a href="about.html">会社概要</a>
+      <a href="contact.html" class="active">お問い合わせ</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="hero-label">Contact</div>
+  <h1>お問い合わせ</h1>
+</div>
+
+<main>
+  <div class="section-label">連絡先情報</div>
+
+  <div class="contact-grid">
+    <div class="contact-card">
+      <div class="card-label">所在地</div>
+      <div class="card-value" style="font-size:13px;">〒794-0004<br>愛媛県今治市土橋町１丁目7-42</div>
+    </div>
+    <div class="contact-card">
+      <div class="card-label">代表者名</div>
+      <div class="card-value">Kazuo Shigematsu</div>
+    </div>
+    <div class="contact-card">
+      <div class="card-label">電話番号</div>
+      <div class="card-value">090-5913-9051</div>
+      <div class="card-sub">受付時間：平日 10:00〜17:00</div>
+    </div>
+    <div class="contact-card">
+      <div class="card-label">メールアドレス</div>
+      <div class="card-value email">kazuo82820122@gmail.com</div>
+    </div>
+  </div>
+
+  <div class="note-box">
+    <p>
+      お電話でのお問い合わせは<strong>平日 10:00〜17:00</strong>に承っております。<br>
+      土日祝日はメールにてご連絡ください。メールへのご返信は翌営業日以降となる場合がございます。
+    </p>
+  </div>
+</main>
+
+<footer>
+  <p>&copy; 2025 ナナイロオンラインストア. All rights reserved.</p>
+</footer>
+
+</body>
+</html>
