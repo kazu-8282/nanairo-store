@@ -64,6 +64,25 @@
     </div>
   </dialog>
 
+  <dialog id="settings" class="sheet">
+    <div class="sheet-head">
+      <h2>設定</h2>
+      <button id="st-close" class="nav" type="button" aria-label="閉じる">×</button>
+    </div>
+    <h3>分類</h3>
+    <p class="hint">名前と税率（税抜で入力するときに足す割合）を変えられます。</p>
+    <div id="cat-list"></div>
+    <button id="cat-add" class="btn ghost" type="button">＋ 分類を追加</button>
+    <h3>バックアップ</h3>
+    <p class="hint">記録はこのiPhoneの中だけに保存されています。機種変更や故障に備えて、ときどき書き出しておくと安心です。</p>
+    <div class="actions">
+      <button id="backup-export" class="btn" type="button">書き出す</button>
+      <label class="btn file-btn">読み込む<input id="backup-import" type="file" accept=".json,application/json" hidden></label>
+    </div>
+    <button id="backup-confirm" class="btn danger" type="button" hidden>今の記録を置き換えて読み込む</button>
+    <p id="settings-msg" class="msg" role="alert"></p>
+  </dialog>
+
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

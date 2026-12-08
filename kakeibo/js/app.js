@@ -3,7 +3,7 @@ import {
   dayTotals, dailyTable, monthSummary, storeSummary, paceList, noMoneyDays, stampFor, daysInMonth,
   parseAmount, addTax, receiptTotal, suggestItems,
 } from './logic.js';
-import { load, save, newId } from './store.js';
+import { load, save, newId, validateBackup, exportText } from './store.js';
 
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
@@ -347,6 +347,103 @@ $('#rf-add-row').addEventListener('click', () => addRow().querySelector('.rf-nam
 $('#rf-store').addEventListener('change', syncStore);
 $('#rf-tax-exclusive').addEventListener('change', updateTotal);
 $('#add-receipt').addEventListener('click', () => openForm());
+
+// ---- 設定（分類とバックアップ） ----
+const settingsDialog = $('#settings');
+let pendingBackup = null;
+
+function setSettingsMsg(text) {
+  $('#settings-msg').textContent = text;
+}
+
+function renderCategories() {
+  $('#cat-list').replaceChildren(...state.data.categories.map((c) => {
+    const name = h('input', { class: 'cat-name', type: 'text', maxlength: '8', 'aria-label': '分類の名前' });
+    name.value = c.name;
+    name.addEventListener('change', () => {
+      const v = name.value.trim();
+      if (v) { c.name = v; commit(); }
+      name.value = c.name;
+    });
+    const rate = h('select', { class: 'cat-rate', 'aria-label': '税率' }, [8, 10].map((r) => h('option', { value: r }, `${r}%`)));
+    if (![8, 10].includes(c.taxRate)) rate.append(h('option', { value: c.taxRate }, `${c.taxRate}%`));
+    rate.value = String(c.taxRate);
+    rate.addEventListener('change', () => { c.taxRate = Number(rate.value); commit(); });
+    return h('div', { class: 'cat-row' }, name, rate);
+  }));
+}
+
+function resetBackupUi() {
+  pendingBackup = null;
+  $('#backup-confirm').hidden = true;
+  $('#backup-import').value = '';
+}
+
+$('#open-settings').addEventListener('click', () => {
+  renderCategories();
+  resetBackupUi();
+  setSettingsMsg('');
+  settingsDialog.showModal();
+});
+$('#st-close').addEventListener('click', () => settingsDialog.close());
+
+$('#cat-add').addEventListener('click', () => {
+  const used = state.data.categories.map((c) => /^c(\d+)$/.exec(c.id)).filter(Boolean).map((m) => Number(m[1]));
+  state.data.categories.push({ id: `c${Math.max(0, ...used) + 1}`, name: '新しい分類', taxRate: 10 });
+  commit();
+  renderCategories();
+  const input = $('#cat-list .cat-row:last-child .cat-name');
+  input.focus();
+  input.select();
+});
+
+$('#backup-export').addEventListener('click', async () => {
+  const filename = `kakeibo-${state.today}.json`;
+  const file = new File([exportText(state.data)], filename, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      setSettingsMsg('');
+    } catch (e) {
+      if (e.name !== 'AbortError') setSettingsMsg('書き出せませんでした');
+    }
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const a = h('a', { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+$('#backup-import').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  resetBackupUi();
+  if (!file) return;
+  let res;
+  try {
+    res = validateBackup(await file.text());
+  } catch {
+    res = { ok: false, error: 'ファイルを読めませんでした' };
+  }
+  if (!res.ok) {
+    setSettingsMsg(`読み込めませんでした（${res.error}）。今の記録はそのままです。`);
+    return;
+  }
+  pendingBackup = res.data;
+  setSettingsMsg(`レシート${res.data.receipts.length}件のバックアップです。読み込むと今の記録は置き換わります。`);
+  $('#backup-confirm').hidden = false;
+});
+
+$('#backup-confirm').addEventListener('click', () => {
+  if (!pendingBackup) return;
+  state.data = pendingBackup;
+  resetBackupUi();
+  commit();
+  renderCategories();
+  setSettingsMsg('読み込みました');
+});
 
 render();
 markCurrent();

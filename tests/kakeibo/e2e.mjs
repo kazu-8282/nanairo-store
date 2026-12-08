@@ -236,11 +236,61 @@ async function receipts() {
   await context.close();
 }
 
+async function settings() {
+  const { context, page, errors } = await open(seed);
+  await page.click('#open-settings');
+  await page.waitForSelector('#settings[open]');
+  check('分類は5つ', (await page.locator('.cat-row').count()) === 5);
+  await page.click('#cat-add');
+  check('分類を追加できる', (await page.locator('.cat-row').count()) === 6);
+  await page.fill('.cat-row >> nth=5 >> .cat-name', '本');
+  await page.dispatchEvent('.cat-row >> nth=5 >> .cat-name', 'change');
+  check('新しい分類の税率は10%', (await page.inputValue('.cat-row >> nth=5 >> .cat-rate')) === '10');
+  await page.fill('.cat-row >> nth=0 >> .cat-name', '');
+  await page.dispatchEvent('.cat-row >> nth=0 >> .cat-name', 'change');
+  check('空の名前は元に戻る', (await page.inputValue('.cat-row >> nth=0 >> .cat-name')) === '食品');
+  await shot(page, '8-settings');
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#backup-export')]);
+  check('書き出しのファイル名', download.suggestedFilename() === 'kakeibo-2026-12-07.json', download.suggestedFilename());
+  const backup = fs.readFileSync(await download.path(), 'utf8');
+  check('書き出しの中身', JSON.parse(backup).receipts.length === 4 && JSON.parse(backup).categories.length === 6);
+  await page.click('#st-close');
+
+  check('日ごとの表に列が増える', (await text(page, '#screen-daily thead')).includes('本'));
+  await openForm(page);
+  check('入力の分類に出る', (await text(page, '.rf-row .rf-category')).includes('本'));
+  await page.selectOption('.rf-row .rf-category', { label: '本' });
+  await page.fill('.rf-row .rf-amount', '1200');
+  await page.click('#rf-save');
+  check('新しい分類で記録できる', (await text(page, '#month-total')).includes('4,426円'));
+
+  await page.click('#open-settings');
+  await page.setInputFiles('#backup-import', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('abc') });
+  await page.waitForFunction(() => document.querySelector('#settings-msg').textContent !== '');
+  check('壊れたファイルは読み込まない', (await text(page, '#settings-msg')).includes('読み込めませんでした'), await text(page, '#settings-msg'));
+  check('壊れたファイルでデータは変わらない', (await text(page, '#month-total')).includes('4,426円'));
+  check('置き換えボタンは出ない', !(await page.isVisible('#backup-confirm')));
+
+  await page.setInputFiles('#backup-import', { name: 'kakeibo.json', mimeType: 'application/json', buffer: Buffer.from(backup) });
+  await page.waitForSelector('#backup-confirm:not([hidden])');
+  check('確認するまで置き換えない', (await text(page, '#month-total')).includes('4,426円'));
+  await page.click('#backup-confirm');
+  check('バックアップを読み込むと元に戻る', (await text(page, '#month-total')).includes('3,226円'), await text(page, '#month-total'));
+  await page.click('#st-close');
+  await page.reload();
+  await page.waitForSelector('#month-label');
+  check('読み込んだ内容が保存されている', (await text(page, '#month-total')).includes('3,226円') && (await text(page, '#screen-daily thead')).includes('本'));
+  check('エラーなし（設定）', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 try {
   await screens();
   await pace();
   await empty();
   await receipts();
+  await settings();
 } catch (e) {
   failed += 1;
   console.log('FAIL 例外: ' + (e.stack || e));
