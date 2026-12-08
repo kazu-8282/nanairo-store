@@ -1,9 +1,10 @@
 // 画面の描画とイベント。データが変わるたびに render() で全部描き直す。
 import {
   dayTotals, dailyTable, monthSummary, storeSummary, paceList, STAMPS, daysInMonth,
-  parseAmount, addTax, receiptTotal, suggestItems,
+  parseAmount, addTax, receiptTotal, suggestItems, scanPrompt, receiptFromScan,
 } from './logic.js';
-import { loadResult, save, newId, validateBackup, exportText } from './store.js';
+import { defaultData, loadResult, save, newId, validateBackup, exportText } from './store.js';
+import { createCloudBackend } from './cloud.js';
 
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
@@ -35,9 +36,11 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-const loaded = loadResult();
 const today = todayString();
-export const state = { data: loaded.data, ym: today.slice(0, 7), today };
+// canWrite: 書き込んでよい状態か（共有モードでは、最新の内容を確認できてから true になる）
+export const state = { data: defaultData(), ym: today.slice(0, 7), today, canWrite: false };
+// 保存先。スマホの中（ふつうのページ）か、共有（Claude のページの中）かを init() で決める。
+let backend = null;
 
 function shiftMonth(ym, delta) {
   const [y, m] = ym.split('-').map(Number);
@@ -171,21 +174,46 @@ const categoryName = (id) => state.data.categories.find((c) => c.id === id)?.nam
 const longDate = (date) => `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
 let listFilter = null; // { date } か { store }
 
-const SAVE_FAILED = '保存できませんでした。iPhoneの空き容量を確認してください。';
+let SAVE_FAILED = '保存できませんでした。iPhoneの空き容量を確認してください。';
+
+function showNotice(text) {
+  $('#notice').textContent = text;
+  $('#notice').hidden = false;
+}
+function hideNotice() {
+  $('#notice').hidden = true;
+}
+function setWritable(value) {
+  state.canWrite = value;
+  document.body.classList.toggle('readonly', !value);
+}
 
 // データを変えて保存する。保存できなければ変える前に戻して false を返す。
-function change(mutate) {
+async function change(mutate) {
+  if (!state.canWrite || !backend) return false;
   const before = structuredClone(state.data);
   mutate();
-  let ok = true;
+  const after = state.data;
+  render();
   try {
-    save(state.data);
+    await backend.persist(before, after);
+    return true;
   } catch {
     state.data = before;
-    ok = false;
+    render();
+    return false;
   }
-  render();
-  return ok;
+}
+
+// 保存が終わるまでボタンを押せなくする（二重に保存しないため）
+async function whileBusy(button, work) {
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await work();
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // アプリを開いたまま日付が変わったときに、今日を取り直す
@@ -233,7 +261,7 @@ $('#screen-calendar').addEventListener('click', (e) => {
   if (!day) return;
   const { date } = day.dataset;
   if (state.data.receipts.some((r) => r.date === date)) openList({ date });
-  else openDayMenu(date);
+  else if (state.canWrite) openDayMenu(date);
 });
 $('#screen-stores').addEventListener('click', (e) => {
   const row = e.target.closest('.store-row');
@@ -244,17 +272,14 @@ $('#screen-stores').addEventListener('click', (e) => {
 const dayMenu = $('#day-menu');
 let menuDate = null;
 
-function setStamp(stamp) {
+async function setStamp(stamp) {
   const date = menuDate;
-  const saved = change(() => {
+  dayMenu.close();
+  const saved = await change(() => {
     if (stamp) state.data.stamps[date] = stamp;
     else delete state.data.stamps[date];
   });
-  dayMenu.close();
-  if (!saved) {
-    $('#notice').textContent = SAVE_FAILED;
-    $('#notice').hidden = false;
-  }
+  if (!saved) showNotice(SAVE_FAILED);
 }
 
 function openDayMenu(date) {
@@ -319,6 +344,14 @@ function updateTotal() {
     if (amount) total += finalAmount(amount, row.querySelector('.rf-category').value);
   }
   $('#rf-total').textContent = `合計 ${yen(total)}`;
+  // 写真から読み取ったときは、レシートに書いてあった合計と比べる
+  let note = '';
+  if (scanTotal !== null) {
+    note = total === scanTotal
+      ? `✓ レシートの合計（${yen(scanTotal)}）と同じです`
+      : `レシートの合計は ${yen(scanTotal)} です。入力の合計と ${yen(Math.abs(total - scanTotal))} ちがいます`;
+  }
+  $('#rf-check').textContent = note;
 }
 
 function syncStore() {
@@ -343,6 +376,9 @@ function openForm({ receipt = null, date = null } = {}) {
   $('#rf-delete').hidden = !receipt;
   $('#rf-delete').textContent = '削除';
   $('#rf-msg').textContent = '';
+  scanTotal = null;
+  $('#rf-scan').hidden = !sample || Boolean(receipt);
+  $('#rf-scan-msg').textContent = '';
   rowsEl.replaceChildren();
   if (receipt) receipt.items.forEach((it) => addRow(it));
   else addRow();
@@ -372,12 +408,12 @@ function readForm() {
   return { date, store, items };
 }
 
-$('#rf-save').addEventListener('click', () => {
+$('#rf-save').addEventListener('click', () => whileBusy($('#rf-save'), async () => {
   const res = readForm();
   if (res.error) { $('#rf-msg').textContent = res.error; return; }
   const { date, store, items } = res;
   const taxExclusive = $('#rf-tax-exclusive').checked;
-  const saved = change(() => {
+  const saved = await change(() => {
     let storeEntry = state.data.stores.find((s) => s.name === store);
     if (!storeEntry) {
       storeEntry = { name: store, taxExclusive: false };
@@ -393,18 +429,79 @@ $('#rf-save').addEventListener('click', () => {
   });
   if (!saved) { $('#rf-msg').textContent = SAVE_FAILED; return; }
   formDialog.close();
-});
+}));
 
-$('#rf-delete').addEventListener('click', () => {
+$('#rf-delete').addEventListener('click', () => whileBusy($('#rf-delete'), async () => {
   if (!deleteArmed) {
     deleteArmed = true;
     $('#rf-delete').textContent = '本当に削除する';
     return;
   }
-  const saved = change(() => { state.data.receipts = state.data.receipts.filter((r) => r.id !== editingId); });
+  const saved = await change(() => { state.data.receipts = state.data.receipts.filter((r) => r.id !== editingId); });
   if (!saved) { $('#rf-msg').textContent = SAVE_FAILED; return; }
   formDialog.close();
-});
+}));
+
+// ---- レシートの写真から読み取る（共有モードで、Claude に写真を見てもらえるときだけ） ----
+let sample = null; // Claude に頼む関数。使えないときは null のまま
+let scanTotal = null; // 読み取ったレシートに書いてあった合計
+
+const SCAN_MESSAGES = {
+  rate_limited: '今は読み取れません。時間をおいてもう一度試すか、手で入力してください。',
+  image_rejected: 'この写真は使えませんでした。別の写真で試してください。',
+  session_expired: 'Claudeにログインし直してから、もう一度試してください。',
+  refused: 'この写真は読み取れませんでした。手で入力してください。',
+};
+const SCAN_GONE = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed', 'images_unavailable'];
+
+function fillFromScan(res) {
+  $('#rf-date').value = res.date;
+  const known = state.data.stores.some((s) => s.name === res.store);
+  if (known) $('#rf-store').value = res.store;
+  else if (res.store) {
+    $('#rf-store').value = NEW_STORE;
+    $('#rf-new-store').value = res.store;
+  }
+  $('#rf-new-store-field').hidden = $('#rf-store').value !== NEW_STORE;
+  $('#rf-tax-exclusive').checked = res.taxExclusive;
+  rowsEl.replaceChildren();
+  res.items.forEach((it) => addRow(it));
+  scanTotal = res.total;
+  updateTotal();
+}
+
+$('#rf-scan').addEventListener('click', () => $('#rf-scan-file').click());
+$('#rf-scan-file').addEventListener('change', (e) => whileBusy($('#rf-scan'), async () => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file || !sample) return;
+  const msg = $('#rf-scan-msg');
+  msg.textContent = '読み取り中…（1分ほどかかることがあります）';
+  const { categories, stores, receipts } = state.data;
+  const knownNames = [...new Set(receipts.flatMap((r) => r.items.map((it) => it.name)).filter(Boolean))].slice(-40);
+  let raw;
+  try {
+    raw = await sample.json(scanPrompt(categories, stores.map((s) => s.name), knownNames, state.today), { images: [file], cache: false });
+  } catch (err) {
+    if (SCAN_GONE.includes(err?.code)) {
+      sample = null;
+      $('#rf-scan').hidden = true;
+      msg.textContent = '写真の読み取りは使えません。手で入力してください。';
+    } else if (err?.code === 'invalid_json') {
+      msg.textContent = '読み取れませんでした。もう一度試すか、手で入力してください。';
+    } else {
+      msg.textContent = SCAN_MESSAGES[err?.code] ?? '読み取れませんでした。もう一度試すか、手で入力してください。';
+    }
+    return;
+  }
+  const res = receiptFromScan(raw, categories, state.today);
+  if (!res) {
+    msg.textContent = '品物を読み取れませんでした。別の写真で試すか、手で入力してください。';
+    return;
+  }
+  fillFromScan(res);
+  msg.textContent = '読み取りました。内容を確かめてから「保存」を押してください。';
+}));
 
 $('#rf-cancel').addEventListener('click', () => formDialog.close());
 $('#rf-add-row').addEventListener('click', () => addRow().querySelector('.rf-name').focus());
@@ -425,17 +522,17 @@ function renderCategories() {
     const name = h('input', { class: 'cat-name', type: 'text', maxlength: '8', 'aria-label': '分類の名前' });
     name.value = c.name;
     const current = () => state.data.categories.find((x) => x.id === c.id);
-    name.addEventListener('change', () => {
+    name.addEventListener('change', async () => {
       const v = name.value.trim();
-      if (v) setSettingsMsg(change(() => { current().name = v; }) ? '' : SAVE_FAILED);
-      name.value = current().name;
+      if (v) setSettingsMsg((await change(() => { current().name = v; })) ? '' : SAVE_FAILED);
+      name.value = current()?.name ?? c.name;
     });
     const rate = h('select', { class: 'cat-rate', 'aria-label': '税率' }, [8, 10].map((r) => h('option', { value: r }, `${r}%`)));
     if (![8, 10].includes(c.taxRate)) rate.append(h('option', { value: c.taxRate }, `${c.taxRate}%`));
     rate.value = String(c.taxRate);
-    rate.addEventListener('change', () => {
-      setSettingsMsg(change(() => { current().taxRate = Number(rate.value); }) ? '' : SAVE_FAILED);
-      rate.value = String(current().taxRate);
+    rate.addEventListener('change', async () => {
+      setSettingsMsg((await change(() => { current().taxRate = Number(rate.value); })) ? '' : SAVE_FAILED);
+      rate.value = String(current()?.taxRate ?? c.taxRate);
     });
     return h('div', { class: 'cat-row' }, name, rate);
   }));
@@ -455,15 +552,15 @@ $('#open-settings').addEventListener('click', () => {
 });
 $('#st-close').addEventListener('click', () => settingsDialog.close());
 
-$('#cat-add').addEventListener('click', () => {
+$('#cat-add').addEventListener('click', () => whileBusy($('#cat-add'), async () => {
   const used = state.data.categories.map((c) => /^c(\d+)$/.exec(c.id)).filter(Boolean).map((m) => Number(m[1]));
-  const saved = change(() => { state.data.categories.push({ id: `c${Math.max(0, ...used) + 1}`, name: '新しい分類', taxRate: 10 }); });
+  const saved = await change(() => { state.data.categories.push({ id: `c${Math.max(0, ...used) + 1}`, name: '新しい分類', taxRate: 10 }); });
   renderCategories();
   if (!saved) { setSettingsMsg(SAVE_FAILED); return; }
   const input = $('#cat-list .cat-row:last-child .cat-name');
   input.focus();
   input.select();
-});
+}));
 
 $('#backup-export').addEventListener('click', async () => {
   const filename = `kakeibo-${state.today}.json`;
@@ -504,25 +601,76 @@ $('#backup-import').addEventListener('change', async (e) => {
   $('#backup-confirm').hidden = false;
 });
 
-$('#backup-confirm').addEventListener('click', () => {
+$('#backup-confirm').addEventListener('click', async () => {
   if (!pendingBackup) return;
   const data = pendingBackup;
-  const saved = change(() => { state.data = data; });
+  const saved = await change(() => { state.data = data; });
   resetBackupUi();
   renderCategories();
   setSettingsMsg(saved ? '読み込みました' : SAVE_FAILED);
 });
 
-if (loaded.problem) {
-  $('#notice').textContent = loaded.problem === 'broken'
-    ? '前の記録を読み込めませんでした。記録は消さずに、このiPhoneの中に残してあります。'
-    : 'このブラウザでは記録を保存できません。Safariの設定を確認してください。';
-  $('#notice').hidden = false;
+// ---- 起動: 保存先を決める ----
+async function initCloud() {
+  document.body.classList.add('cloud');
+  SAVE_FAILED = '保存できませんでした。電波の良い所で、もう一度試してください。';
+  showNotice('読み込み中…');
+  const slow = setTimeout(() => showNotice('まだ読み込めていません。電波の良い所で少しお待ちください。'), 10000);
+  const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+  if (!db) {
+    clearTimeout(slow);
+    showNotice('記録を読み込めません。Claudeにログインしているか確かめてください。');
+    return;
+  }
+  // false = 見るだけの人。null（分からない）のときは入力を出しておく。
+  const allowed = (await Promise.resolve(user?.can?.('data.write')).catch(() => null)) !== false;
+  backend = createCloudBackend(db, {
+    onData: (data) => {
+      state.data = data;
+      render();
+      if (listDialog.open) renderReceiptList();
+    },
+    onStatus: ({ ready, error }) => {
+      if (error) {
+        clearTimeout(slow);
+        setWritable(false);
+        showNotice('記録とつながらなくなりました。このページを開き直してください。');
+      } else if (ready) {
+        clearTimeout(slow);
+        setWritable(allowed);
+        if (allowed) hideNotice();
+        else showNotice('見るだけの表示です。入力するには、持ち主に「編集者」として招待してもらってください。');
+      }
+    },
+  });
+  const s = await window.claude.use('sample');
+  const limits = s ? await Promise.resolve(s.limits?.()).catch(() => null) : null;
+  if (s && limits?.images) {
+    sample = s;
+    $('#rf-scan-file').accept = limits.images.mediaTypes.join(',');
+  }
 }
 
+function initLocal() {
+  const loaded = loadResult();
+  state.data = loaded.data;
+  backend = { persist: async (_before, after) => save(after) };
+  setWritable(true);
+  if (loaded.problem) {
+    showNotice(loaded.problem === 'broken'
+      ? '前の記録を読み込めませんでした。記録は消さずに、このiPhoneの中に残してあります。'
+      : 'このブラウザでは記録を保存できません。Safariの設定を確認してください。');
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+setWritable(false);
 render();
 markCurrent();
-
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+if (window.claude?.use) initCloud().catch(() => showNotice('記録を読み込めません。このページを開き直してください。'));
+else {
+  initLocal();
+  render();
 }

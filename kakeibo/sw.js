@@ -1,7 +1,7 @@
 // 電波がなくても開けるように、アプリのファイルを端末に保存しておく。
 // ファイルを更新したら CACHE の番号を上げる。
-const CACHE = 'kakeibo-v2';
-const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/logic.js', 'js/store.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'kakeibo-v3';
+const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/logic.js', 'js/store.js', 'js/cloud.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));

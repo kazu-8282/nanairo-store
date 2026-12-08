@@ -232,3 +232,11 @@ dialog.sheet::backdrop { background: rgba(90, 74, 66, 0.35); }
 .stamp-choice[aria-pressed="true"] { border: 2px solid var(--pink); background: var(--pink-soft); }
 .stamp-choice:active { transform: scale(0.92); }
 #day-menu .actions .btn { flex: 1; }
+
+/* 共有モード・見るだけの表示 */
+.cloud #backup-section { display: none; }
+.readonly #add-receipt, .readonly #open-settings, .readonly .edit-receipt, .readonly #rl-add { display: none; }
+#rf-scan { margin-top: 4px; }
+#rf-scan-msg:empty, #rf-check:empty { display: none; }
+#rf-check { text-align: right; margin-top: 2px; }
+.btn:disabled { opacity: 0.5; }

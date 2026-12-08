@@ -10,6 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="theme-color" content="#fbf6ee">
   <title>家計簿</title>
+  <meta name="claude:search" content="家計簿アプリ。レシートごとにお店・品物・金額を記録し、月のカレンダー、日ごとの表、1か月の合計、お店ごと、買うペースの5画面を横スライドで見る。レシートの写真から読み取って入力でき、お金を使わなかった日にスタンプを押せる。手帳風のやさしい色合い。household budget, expense tracker.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="stylesheet" href="style.css">
@@ -74,10 +75,14 @@
     <label class="field"><span>日付</span><input id="rf-date" type="date"></label>
     <label class="field"><span>お店</span><select id="rf-store"></select></label>
     <label class="field" id="rf-new-store-field" hidden><span>お店の名前</span><input id="rf-new-store" type="text" maxlength="20" placeholder="例：コスモス"></label>
+    <button id="rf-scan" class="btn ghost" type="button" hidden>📷 レシートの写真から読み取る</button>
+    <input id="rf-scan-file" type="file" accept="image/*" hidden>
+    <p id="rf-scan-msg" class="hint" role="status"></p>
     <label class="check" id="rf-tax-field"><input id="rf-tax-exclusive" type="checkbox"><span>税抜で入力（保存するときに税を足します）</span></label>
     <div id="rf-rows"></div>
     <button id="rf-add-row" class="btn ghost" type="button">＋ 品物を追加</button>
     <div id="rf-total"></div>
+    <p id="rf-check" class="hint"></p>
     <p id="rf-msg" class="msg" role="alert"></p>
     <div class="actions">
       <button id="rf-delete" class="btn danger" type="button" hidden>削除</button>
@@ -94,6 +99,7 @@
     <p class="hint">名前と税率（税抜で入力するときに足す割合）を変えられます。</p>
     <div id="cat-list"></div>
     <button id="cat-add" class="btn ghost" type="button">＋ 分類を追加</button>
+    <div id="backup-section">
     <h3>バックアップ</h3>
     <p class="hint">記録はこのiPhoneの中だけに保存されています。機種変更や故障に備えて、ときどき書き出しておくと安心です。</p>
     <div class="actions">
@@ -101,6 +107,7 @@
       <label class="btn file-btn">読み込む<input id="backup-import" type="file" accept=".json,application/json" hidden></label>
     </div>
     <button id="backup-confirm" class="btn danger" type="button" hidden>今の記録を置き換えて読み込む</button>
+    </div>
     <p id="settings-msg" class="msg" role="alert"></p>
   </dialog>
 

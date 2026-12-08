@@ -132,3 +132,57 @@ export function suggestItems(receipts, text) {
   }
   return out;
 }
+
+// ---- レシート写真の読み取り ----
+
+// Claude に渡すお願いの文。答えは receiptFromScan で入力用の形に直す。
+export function scanPrompt(categories, storeNames, knownNames, today) {
+  return [
+    'これは日本のお店のレシートの写真です。家計簿に記録するために内容を読み取ってください。',
+    '次の形の JSON だけを返してください。説明の文は不要です。',
+    '{"store": "お店の名前", "date": "YYYY-MM-DD", "pricesIncludeTax": true, "total": 1234, "items": [{"name": "卵", "category": "食品", "price": 198}]}',
+    '',
+    '決まり:',
+    `- store: お店の名前。次のどれかに当てはまるなら、その書き方を使う: ${storeNames.join('、') || '（なし）'}。支店名は付けない。`,
+    `- date: レシートの日付。読み取れなければ ${today}。`,
+    '- items: 買った品物を1行ずつ。値引きがある品物は、値引き後の金額を price にする。小計・合計・消費税・お預かり・お釣り・ポイントの行は入れない。',
+    '- name: 商品名そのままではなく、「肉」「やさい」「卵」「牛乳」「洗剤」のような短く大まかな名前（20文字まで）。',
+    `  次の名前に当てはまるものは、その名前を使う: ${knownNames.join('、') || '（なし）'}。`,
+    `- category: 次のどれか1つ: ${categories.map((c) => c.name).join('、')}。`,
+    '- price: その品物の金額（円の整数）。レシートに書いてある数字のまま。',
+    '- pricesIncludeTax: 品物の金額が税込なら true、税抜（外税で、あとから消費税が足されている）なら false。',
+    '- total: 実際に支払った合計金額（税込、円の整数）。',
+    '',
+    'レシートではない写真や、品物が読み取れない写真なら {"items": []} を返してください。',
+  ].join('\n');
+}
+
+// 読み取り結果（信用できない値）を、入力画面に入れられる形に直す。品物が1つも読めなければ null。
+export function receiptFromScan(raw, categories, today) {
+  if (typeof raw !== 'object' || raw === null || !Array.isArray(raw.items)) return null;
+  const toYen = (v) => {
+    const n = Math.round(Number(v));
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  };
+  const items = [];
+  for (const it of raw.items) {
+    if (typeof it !== 'object' || it === null) continue;
+    const amount = toYen(it.price);
+    if (amount === null) continue;
+    items.push({
+      name: typeof it.name === 'string' ? it.name.trim().slice(0, 20) : '',
+      categoryId: (categories.find((c) => c.name === it.category) ?? categories[0]).id,
+      amount,
+    });
+    if (items.length === 60) break;
+  }
+  if (items.length === 0) return null;
+  const validDate = typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) && !Number.isNaN(Date.parse(raw.date));
+  return {
+    date: validDate ? raw.date : today,
+    store: typeof raw.store === 'string' ? raw.store.trim().slice(0, 20) : '',
+    taxExclusive: raw.pricesIncludeTax === false,
+    total: toYen(raw.total),
+    items,
+  };
+}
