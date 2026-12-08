@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>家計簿</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <button id="month-prev" class="nav" type="button" aria-label="前の月">‹</button>
+    <div class="month">
+      <div id="month-label"></div>
+      <div id="month-total"></div>
+    </div>
+    <button id="month-next" class="nav" type="button" aria-label="次の月">›</button>
+    <button id="open-settings" class="nav gear" type="button" aria-label="設定">⚙</button>
+  </header>
+
+  <main id="slides">
+    <section id="screen-calendar" aria-label="カレンダー"></section>
+    <section id="screen-daily" aria-label="日ごとの表"></section>
+    <section id="screen-summary" aria-label="月の合計"></section>
+    <section id="screen-stores" aria-label="お店ごと"></section>
+    <section id="screen-pace" aria-label="買うペース"></section>
+  </main>
+
+  <button id="add-receipt" type="button" aria-label="レシートを追加">＋</button>
+
+  <nav id="dots" aria-label="画面の切り替え">
+    <button type="button" data-index="0">カレンダー</button>
+    <button type="button" data-index="1">日ごと</button>
+    <button type="button" data-index="2">合計</button>
+    <button type="button" data-index="3">お店</button>
+    <button type="button" data-index="4">ペース</button>
+  </nav>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
