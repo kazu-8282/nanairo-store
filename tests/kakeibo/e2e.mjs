@@ -285,12 +285,35 @@ async function settings() {
   await context.close();
 }
 
+async function installable() {
+  const { context, page, errors } = await open(seed);
+  check('manifest がある', (await page.locator('link[rel="manifest"]').count()) === 1);
+  check('検索に出さない設定', (await page.locator('meta[name="robots"][content="noindex"]').count()) === 1);
+  check('ホーム画面用アイコン', (await page.locator('link[rel="apple-touch-icon"]').count()) === 1);
+  const manifest = await page.evaluate(async () => (await fetch(document.querySelector('link[rel="manifest"]').href)).json()).catch(() => null);
+  check('manifest の中身', manifest?.name === '家計簿' && manifest?.display === 'standalone' && manifest?.start_url === './', JSON.stringify(manifest));
+  const icon = await page.evaluate(async () => (await fetch('icon-180.png')).headers.get('content-type')).catch(() => '');
+  check('アイコン画像がある', icon === 'image/png', String(icon));
+  const active = await page.evaluate(() => Promise.race([
+    navigator.serviceWorker.ready.then(() => true),
+    new Promise((r) => setTimeout(() => r(false), 5000)),
+  ]));
+  check('オフライン用の仕組みが有効', active);
+  await context.setOffline(true);
+  const reloaded = await page.reload().then(() => true, () => false);
+  check('電波がなくても開ける', reloaded && (await page.locator('#month-label').count()) === 1 && (await text(page, '#month-total')).includes('3,226円'));
+  await context.setOffline(false);
+  check('エラーなし（オフライン）', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 try {
   await screens();
   await pace();
   await empty();
   await receipts();
   await settings();
+  await installable();
 } catch (e) {
   failed += 1;
   console.log('FAIL 例外: ' + (e.stack || e));
