@@ -137,10 +137,110 @@ async function empty() {
   await context.close();
 }
 
+const openForm = async (page) => { await page.click('#add-receipt'); await page.waitForSelector('#receipt-form[open]'); };
+const formOpen = (page) => page.locator('#receipt-form[open]').count().then((n) => n === 1);
+
+async function receipts() {
+  const { context, page, errors } = await open(seed);
+
+  await openForm(page);
+  check('日付の初期値は今日', (await page.inputValue('#rf-date')) === '2026-12-07');
+  check('最初は1行', (await page.locator('.rf-row').count()) === 1);
+  await page.selectOption('#rf-store', 'ハローズ');
+  await page.check('#rf-tax-exclusive');
+  await page.fill('.rf-row .rf-name', '卵');
+  await page.fill('.rf-row .rf-amount', '１９８');
+  check('合計は税込で表示', (await text(page, '#rf-total')).includes('213円'), await text(page, '#rf-total'));
+  await shot(page, '6-form');
+  await page.click('#rf-save');
+  check('保存すると閉じる', !(await formOpen(page)));
+  const d7 = await text(page, 'button.day[data-date="2026-12-07"]');
+  check('税抜198円は税込213円で記録', d7.includes('213円') && d7.includes('ハローズ'), d7);
+  check('月の合計が増える', (await text(page, '#month-total')).includes('3,439円'));
+
+  await page.reload();
+  await page.waitForSelector('#month-label');
+  check('読み込み直しても残る', (await text(page, '#month-total')).includes('3,439円'));
+
+  await openForm(page);
+  await page.selectOption('#rf-store', 'ハローズ');
+  check('税抜の設定をお店ごとに覚える', await page.isChecked('#rf-tax-exclusive'));
+  await page.selectOption('#rf-store', 'レディ');
+  check('別のお店では税抜オフ', !(await page.isChecked('#rf-tax-exclusive')));
+  await page.selectOption('.rf-row .rf-category', 'daily');
+  await page.fill('.rf-row .rf-name', '卵');
+  await page.waitForSelector('.rf-suggest button');
+  check('品名の候補が出る', (await text(page, '.rf-suggest button >> nth=0')).includes('卵'));
+  await page.click('.rf-suggest button >> nth=0');
+  check('候補を選ぶと分類が入る', (await page.inputValue('.rf-row .rf-category')) === 'food');
+  await page.click('#rf-save');
+  check('金額が空だと保存しない', await formOpen(page));
+  check('金額の注意が出る', (await text(page, '#rf-msg')).includes('金額を入れてください'));
+  await page.click('#rf-add-row');
+  check('行を追加できる', (await page.locator('.rf-row').count()) === 2);
+  await page.click('#rf-cancel');
+  check('やめると何も増えない', (await text(page, '#month-total')).includes('3,439円'));
+
+  // 新しいお店・品名なし（まとめ）
+  await openForm(page);
+  await page.selectOption('#rf-store', '__new__');
+  await page.click('#rf-save');
+  check('お店の名前が空だと保存しない', await formOpen(page));
+  await page.fill('#rf-new-store', 'コスモス');
+  await page.selectOption('.rf-row .rf-category', 'daily');
+  await page.fill('.rf-row .rf-amount', '1,000');
+  await page.click('#rf-save');
+  check('新しいお店で保存', (await text(page, '#month-total')).includes('4,439円'), await text(page, '#month-total'));
+  await goScreen(page, 2, '#screen-summary');
+  check('品名なしは「まとめ」', (await text(page, '#screen-summary')).includes('まとめ'));
+  await goScreen(page, 3, '#screen-stores');
+  check('お店が増える', (await text(page, '#screen-stores')).includes('コスモス'));
+  await page.click('.store-row[data-store="ハローズ"]');
+  await page.waitForSelector('#receipt-list[open]');
+  check('お店のレシート一覧', (await page.locator('#receipt-list .receipt').count()) === 4, String(await page.locator('#receipt-list .receipt').count()));
+  await shot(page, '7-receipts');
+  await page.click('#rl-close');
+  await goScreen(page, 0, '#screen-calendar');
+
+  // レシート詳細 → 編集で別の月へ
+  await page.click('button.day[data-date="2026-12-07"]');
+  await page.waitForSelector('#receipt-list[open]');
+  const detail = await text(page, '#receipt-list');
+  check('レシートの中身が見られる', detail.includes('ハローズ') && detail.includes('卵') && detail.includes('213円') && detail.includes('コスモス'), detail);
+  await page.click('#receipt-list .receipt:has-text("卵") .edit-receipt');
+  await page.waitForSelector('#receipt-form[open]');
+  check('編集では税込の金額が入っている', (await page.inputValue('.rf-row .rf-amount')) === '213');
+  check('編集では税抜の切り替えを出さない', !(await page.isVisible('#rf-tax-exclusive')));
+  await page.fill('#rf-date', '2026-11-20');
+  await page.click('#rf-save');
+  check('別の月に動かすと今月から減る', (await text(page, '#month-total')).includes('4,226円'), await text(page, '#month-total'));
+  await page.click('#month-prev');
+  check('動かした先の月に出る', (await text(page, '#month-total')).includes('213円') && (await text(page, 'button.day[data-date="2026-11-20"]')).includes('213円'));
+
+  // 削除（2回押して確定）
+  await page.click('button.day[data-date="2026-11-20"]');
+  await page.click('#receipt-list .edit-receipt');
+  await page.waitForSelector('#receipt-form[open]');
+  await page.click('#rf-delete');
+  check('1回押しただけでは消えない', await formOpen(page));
+  await page.click('#rf-delete');
+  check('削除すると消える', !(await formOpen(page)) && (await text(page, '#month-total')).includes('0円'));
+
+  // 記録のない日をタップすると、その日付で入力が開く
+  await page.click('button.day[data-date="2026-11-10"]');
+  await page.waitForSelector('#receipt-form[open]');
+  check('空の日をタップするとその日で入力', (await page.inputValue('#rf-date')) === '2026-11-10');
+  await page.click('#rf-cancel');
+  check('横にはみ出さない（入力後）', (await page.evaluate(() => document.documentElement.scrollWidth)) <= 393);
+  check('エラーなし（レシート）', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 try {
   await screens();
   await pace();
   await empty();
+  await receipts();
 } catch (e) {
   failed += 1;
   console.log('FAIL 例外: ' + (e.stack || e));

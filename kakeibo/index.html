@@ -36,6 +36,34 @@
     <button type="button" data-index="4">ペース</button>
   </nav>
 
+  <dialog id="receipt-list" class="sheet">
+    <div class="sheet-head">
+      <h2 id="rl-title"></h2>
+      <button id="rl-close" class="nav" type="button" aria-label="閉じる">×</button>
+    </div>
+    <div id="rl-body"></div>
+    <button id="rl-add" class="btn" type="button">＋ この日に追加</button>
+  </dialog>
+
+  <dialog id="receipt-form" class="sheet">
+    <div class="sheet-head">
+      <h2 id="rf-title">レシートを入力</h2>
+      <button id="rf-cancel" class="nav" type="button" aria-label="やめる">×</button>
+    </div>
+    <label class="field"><span>日付</span><input id="rf-date" type="date"></label>
+    <label class="field"><span>お店</span><select id="rf-store"></select></label>
+    <label class="field" id="rf-new-store-field" hidden><span>お店の名前</span><input id="rf-new-store" type="text" maxlength="20" placeholder="例：コスモス"></label>
+    <label class="check" id="rf-tax-field"><input id="rf-tax-exclusive" type="checkbox"><span>税抜で入力（保存するときに税を足します）</span></label>
+    <div id="rf-rows"></div>
+    <button id="rf-add-row" class="btn ghost" type="button">＋ 品物を追加</button>
+    <div id="rf-total"></div>
+    <p id="rf-msg" class="msg" role="alert"></p>
+    <div class="actions">
+      <button id="rf-delete" class="btn danger" type="button" hidden>削除</button>
+      <button id="rf-save" class="btn primary" type="button">保存</button>
+    </div>
+  </dialog>
+
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

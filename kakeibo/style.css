@@ -166,3 +166,52 @@ table.daily { border-collapse: collapse; width: 100%; font-size: 12px; font-vari
 .sub { font-size: 12px; color: var(--soft); white-space: nowrap; }
 .yen { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .right { display: flex; flex-direction: column; align-items: flex-end; }
+
+/* 入力・一覧のシート */
+[hidden] { display: none !important; }
+dialog.sheet {
+  width: 100%; max-width: 100%;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
+  margin: auto 0 0;
+  padding: 8px 14px calc(env(safe-area-inset-bottom) + 16px);
+  border: none; border-radius: 18px 18px 0 0;
+  background: var(--paper); color: var(--ink);
+  overflow-y: auto;
+}
+dialog.sheet::backdrop { background: rgba(90, 74, 66, 0.35); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-head h2 { margin: 0; font-size: 17px; }
+.field { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.field > span { flex: 0 0 4.5em; font-size: 13px; color: var(--soft); }
+.field input, .field select, .rf-row input, .rf-row select, .cat-row input, .cat-row select {
+  min-width: 0; height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card);
+  font-size: 16px;
+}
+.field input, .field select { flex: 1; }
+.check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; }
+.check input { width: 22px; height: 22px; accent-color: var(--pink); }
+.rf-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.9fr) 36px; gap: 6px; margin: 6px 0; }
+.rf-row .rf-amount { text-align: right; }
+.rf-remove { border: none; background: transparent; color: var(--soft); font-size: 20px; }
+.rf-suggest { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.rf-suggest:empty { display: none; }
+.rf-suggest button { border: 1px solid var(--line); border-radius: 16px; background: var(--card); padding: 6px 12px; font-size: 13px; }
+#rf-total { margin: 12px 2px 0; text-align: right; font-size: 18px; font-weight: 700; }
+.msg { min-height: 1.4em; margin: 4px 2px; color: #c0564f; font-size: 13px; }
+.actions { display: flex; gap: 10px; }
+.btn {
+  min-height: 48px; padding: 0 16px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); font-weight: 700;
+}
+.btn.primary { flex: 1; border-color: var(--pink); background: var(--pink); color: #fff; }
+.btn.ghost { width: 100%; border-style: dashed; color: var(--soft); }
+.btn.danger { color: #c0564f; }
+.btn:active { opacity: 0.7; }
+#rl-add { width: 100%; margin-top: 4px; }
+.receipt .card-head .sub { font-weight: 400; }
+.receipt-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); }
+.edit-receipt { min-height: 40px; }

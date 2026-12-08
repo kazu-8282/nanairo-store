@@ -1,8 +1,9 @@
 // 画面の描画とイベント。データが変わるたびに render() で全部描き直す。
 import {
   dayTotals, dailyTable, monthSummary, storeSummary, paceList, noMoneyDays, stampFor, daysInMonth,
+  parseAmount, addTax, receiptTotal, suggestItems,
 } from './logic.js';
-import { load } from './store.js';
+import { load, save, newId } from './store.js';
 
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
@@ -156,6 +157,196 @@ dots.forEach((b) => b.addEventListener('click', () => {
 
 $('#month-prev').addEventListener('click', () => { state.ym = shiftMonth(state.ym, -1); render(); });
 $('#month-next').addEventListener('click', () => { state.ym = shiftMonth(state.ym, 1); render(); });
+
+// ---- レシートの一覧（日またはお店をタップ） ----
+const NEW_STORE = '__new__';
+const listDialog = $('#receipt-list');
+const formDialog = $('#receipt-form');
+const categoryName = (id) => state.data.categories.find((c) => c.id === id)?.name ?? '';
+const longDate = (date) => `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
+let listFilter = null; // { date } か { store }
+
+function commit() {
+  save(state.data);
+  render();
+}
+
+function renderReceiptList() {
+  const { date, store } = listFilter;
+  const list = state.data.receipts
+    .filter((r) => (date ? r.date === date : r.store === store && r.date.startsWith(state.ym + '-')))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  $('#rl-title').textContent = date ? longDate(date) : store;
+  $('#rl-add').hidden = !date;
+  $('#rl-body').replaceChildren(...(list.length === 0 ? [emptyNote()] : list.map((r) => h('div', { class: 'card receipt' },
+    h('div', { class: 'card-head' }, h('span', { class: 'name' }, r.store), h('span', { class: 'sub' }, longDate(r.date))),
+    h('ul', { class: 'rows' }, r.items.map((it) => h('li', {},
+      h('span', { class: 'name' }, it.name || 'まとめ', ' ', h('span', { class: 'sub' }, categoryName(it.categoryId))),
+      h('span', { class: 'yen' }, yen(it.amount)),
+    ))),
+    h('div', { class: 'receipt-foot' },
+      h('button', { class: 'btn edit-receipt', type: 'button', onclick: () => { listDialog.close(); openForm({ receipt: r }); } }, '編集'),
+      h('span', { class: 'yen' }, `合計 ${yen(receiptTotal(r))}`),
+    ),
+  ))));
+}
+
+function openList(filter) {
+  listFilter = filter;
+  renderReceiptList();
+  listDialog.showModal();
+}
+
+$('#rl-close').addEventListener('click', () => listDialog.close());
+$('#rl-add').addEventListener('click', () => { listDialog.close(); openForm({ date: listFilter.date }); });
+
+$('#screen-calendar').addEventListener('click', (e) => {
+  const day = e.target.closest('button.day');
+  if (!day) return;
+  const { date } = day.dataset;
+  if (state.data.receipts.some((r) => r.date === date)) openList({ date });
+  else openForm({ date });
+});
+$('#screen-stores').addEventListener('click', (e) => {
+  const row = e.target.closest('.store-row');
+  if (row) openList({ store: row.dataset.store });
+});
+
+// ---- レシートの入力・編集 ----
+let editingId = null;
+let deleteArmed = false;
+const rowsEl = $('#rf-rows');
+const isTaxExclusive = () => !editingId && $('#rf-tax-exclusive').checked;
+const taxRateOf = (categoryId) => state.data.categories.find((c) => c.id === categoryId)?.taxRate ?? 0;
+const finalAmount = (amount, categoryId) => (isTaxExclusive() ? addTax(amount, taxRateOf(categoryId)) : amount);
+
+function addRow(item) {
+  const lastCategory = rowsEl.querySelector('.rf-row:last-child .rf-category')?.value;
+  const name = h('input', { class: 'rf-name', type: 'text', placeholder: '品名', maxlength: '20', autocomplete: 'off', 'aria-label': '品名' });
+  const category = h('select', { class: 'rf-category', 'aria-label': '分類' }, state.data.categories.map((c) => h('option', { value: c.id }, c.name)));
+  const amount = h('input', { class: 'rf-amount', type: 'text', inputmode: 'numeric', placeholder: '金額', autocomplete: 'off', 'aria-label': '金額' });
+  const suggest = h('div', { class: 'rf-suggest' });
+  const row = h('div', { class: 'rf-row' }, name, category, amount,
+    h('button', { class: 'rf-remove', type: 'button', 'aria-label': 'この行を消す', onclick: () => { row.remove(); if (!rowsEl.children.length) addRow(); updateTotal(); } }, '×'),
+    suggest);
+  name.value = item?.name ?? '';
+  category.value = item?.categoryId ?? lastCategory ?? state.data.categories[0].id;
+  amount.value = item ? String(item.amount) : '';
+
+  const showSuggest = () => {
+    const list = suggestItems(state.data.receipts, name.value.trim());
+    suggest.replaceChildren(...list.map((s) => h('button', { type: 'button', onclick: () => {
+      name.value = s.name;
+      if (state.data.categories.some((c) => c.id === s.categoryId)) category.value = s.categoryId;
+      suggest.replaceChildren();
+      updateTotal();
+      amount.focus();
+    } }, s.name)));
+  };
+  name.addEventListener('input', showSuggest);
+  name.addEventListener('focus', showSuggest);
+  amount.addEventListener('focus', () => suggest.replaceChildren());
+  amount.addEventListener('input', updateTotal);
+  category.addEventListener('change', updateTotal);
+  rowsEl.append(row);
+  return row;
+}
+
+function updateTotal() {
+  let total = 0;
+  for (const row of rowsEl.children) {
+    const amount = parseAmount(row.querySelector('.rf-amount').value);
+    if (amount) total += finalAmount(amount, row.querySelector('.rf-category').value);
+  }
+  $('#rf-total').textContent = `合計 ${yen(total)}`;
+}
+
+function syncStore() {
+  const value = $('#rf-store').value;
+  $('#rf-new-store-field').hidden = value !== NEW_STORE;
+  $('#rf-tax-exclusive').checked = !editingId && (state.data.stores.find((s) => s.name === value)?.taxExclusive ?? false);
+  updateTotal();
+}
+
+function openForm({ receipt = null, date = null } = {}) {
+  editingId = receipt?.id ?? null;
+  deleteArmed = false;
+  $('#rf-title').textContent = receipt ? 'レシートを編集' : 'レシートを入力';
+  $('#rf-date').value = receipt?.date ?? date ?? state.today;
+  const names = state.data.stores.map((s) => s.name);
+  if (receipt && !names.includes(receipt.store)) names.push(receipt.store);
+  $('#rf-store').replaceChildren(...names.map((n) => h('option', { value: n }, n)), h('option', { value: NEW_STORE }, '＋ 新しいお店'));
+  $('#rf-store').value = receipt?.store ?? names[0] ?? NEW_STORE;
+  $('#rf-new-store').value = '';
+  $('#rf-tax-field').hidden = Boolean(receipt);
+  $('#rf-delete').hidden = !receipt;
+  $('#rf-delete').textContent = '削除';
+  $('#rf-msg').textContent = '';
+  rowsEl.replaceChildren();
+  if (receipt) receipt.items.forEach((it) => addRow(it));
+  else addRow();
+  syncStore();
+  formDialog.showModal();
+}
+
+function readForm() {
+  const date = $('#rf-date').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: '日付を入れてください' };
+  let store = $('#rf-store').value;
+  if (store === NEW_STORE) {
+    store = $('#rf-new-store').value.trim();
+    if (!store) return { error: 'お店の名前を入れてください' };
+  }
+  const items = [];
+  for (const row of rowsEl.children) {
+    const name = row.querySelector('.rf-name').value.trim();
+    const amountText = row.querySelector('.rf-amount').value.trim();
+    const categoryId = row.querySelector('.rf-category').value;
+    if (!name && !amountText) continue;
+    const amount = parseAmount(amountText);
+    if (!amount) return { error: '金額を入れてください' };
+    items.push({ name, categoryId, amount: finalAmount(amount, categoryId) });
+  }
+  if (items.length === 0) return { error: '金額を入れてください' };
+  return { date, store, items };
+}
+
+$('#rf-save').addEventListener('click', () => {
+  const res = readForm();
+  if (res.error) { $('#rf-msg').textContent = res.error; return; }
+  const { date, store, items } = res;
+  let storeEntry = state.data.stores.find((s) => s.name === store);
+  if (!storeEntry) {
+    storeEntry = { name: store, taxExclusive: false };
+    state.data.stores.push(storeEntry);
+  }
+  if (editingId) {
+    const r = state.data.receipts.find((x) => x.id === editingId);
+    Object.assign(r, { date, store, items });
+  } else {
+    storeEntry.taxExclusive = $('#rf-tax-exclusive').checked;
+    state.data.receipts.push({ id: newId('r'), date, store, items });
+  }
+  formDialog.close();
+  commit();
+});
+
+$('#rf-delete').addEventListener('click', () => {
+  if (!deleteArmed) {
+    deleteArmed = true;
+    $('#rf-delete').textContent = '本当に削除する';
+    return;
+  }
+  state.data.receipts = state.data.receipts.filter((r) => r.id !== editingId);
+  formDialog.close();
+  commit();
+});
+
+$('#rf-cancel').addEventListener('click', () => formDialog.close());
+$('#rf-add-row').addEventListener('click', () => addRow().querySelector('.rf-name').focus());
+$('#rf-store').addEventListener('change', syncStore);
+$('#rf-tax-exclusive').addEventListener('change', updateTotal);
+$('#add-receipt').addEventListener('click', () => openForm());
 
 render();
 markCurrent();
