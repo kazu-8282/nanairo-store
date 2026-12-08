@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STORAGE_KEY, defaultData, load, save, validateBackup, exportText, newId } from '../../kakeibo/js/store.js';
+import { STORAGE_KEY, defaultData, load, loadResult, save, validateBackup, exportText, newId } from '../../kakeibo/js/store.js';
 
 const fakeStorage = (initial = {}) => {
   const m = new Map(Object.entries(initial));
@@ -81,4 +81,27 @@ test('newId は接頭辞つきで毎回ちがう', () => {
   const a = newId('r');
   assert.ok(a.startsWith('r'));
   assert.notEqual(a, newId('r'));
+});
+
+test('loadResult は読めない保存内容を別の場所に退避して知らせる', () => {
+  const s = fakeStorage({ [STORAGE_KEY]: '{こわれた' });
+  const res = loadResult(s);
+  assert.deepEqual(res.data, defaultData());
+  assert.equal(res.problem, 'broken');
+  assert.equal(s.getItem(STORAGE_KEY + '-broken'), '{こわれた');
+});
+
+test('loadResult は正常なら problem なし', () => {
+  assert.equal(loadResult(fakeStorage()).problem, null);
+});
+
+test('loadResult は保存領域が使えなくても落ちない', () => {
+  const res = loadResult({ getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
+  assert.deepEqual(res.data, defaultData());
+  assert.equal(res.problem, 'unavailable');
+});
+
+test('validateBackup は分類が空・重複のデータを断る', () => {
+  assert.equal(validateBackup(broken((d) => { d.categories = []; d.receipts = []; })).ok, false);
+  assert.equal(validateBackup(broken((d) => { d.categories.push({ id: 'food', name: 'x', taxRate: 8 }); })).ok, false);
 });

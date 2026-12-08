@@ -223,3 +223,5 @@ dialog.sheet::backdrop { background: rgba(90, 74, 66, 0.35); }
 #settings .actions .btn { flex: 1; }
 .file-btn { display: flex; align-items: center; justify-content: center; cursor: pointer; }
 #backup-confirm { width: 100%; margin-top: 10px; }
+
+.notice { margin: 0; padding: 8px 14px; background: #fbe9d7; color: #8a5a2b; font-size: 12px; }

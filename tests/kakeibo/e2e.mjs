@@ -307,6 +307,51 @@ async function installable() {
   await context.close();
 }
 
+async function safety() {
+  // 保存に失敗したら、閉じずに知らせる
+  let { context, page, errors } = await open(seed);
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('quota'); }; });
+  await openForm(page);
+  await page.fill('.rf-row .rf-amount', '500');
+  await page.click('#rf-save');
+  check('保存に失敗したら入力を閉じない', await formOpen(page));
+  check('保存の失敗を知らせる', (await text(page, '#rf-msg')).includes('保存できませんでした'), await text(page, '#rf-msg'));
+  await page.click('#rf-cancel');
+  check('保存できなかった分は画面に出さない', (await text(page, '#month-total')).includes('3,226円'), await text(page, '#month-total'));
+  await context.close();
+
+  // 保存内容が読めないとき
+  ({ context, page, errors } = await open(null));
+  await page.evaluate((k) => localStorage.setItem(k, '{bad'), KEY);
+  await page.reload();
+  await page.waitForSelector('#month-label');
+  check('読めない記録があると知らせる', (await page.isVisible('#notice')) && (await text(page, '#notice')).includes('読み込めませんでした'));
+  check('読めない記録を退避する', (await page.evaluate((k) => localStorage.getItem(k + '-broken'), KEY)) === '{bad');
+  check('エラーなし（読めない記録）', errors.length === 0, errors.join(' | '));
+  await context.close();
+
+  // 開いたまま日付が変わったとき
+  ({ context, page, errors } = await open(seed));
+  await page.evaluate(() => { history.replaceState(null, '', '?today=2026-12-08'); document.dispatchEvent(new Event('visibilitychange')); });
+  check('日付が変わると今日の印が動く', (await page.locator('button.day.today').getAttribute('data-date')) === '2026-12-08');
+  check('日付が変わるとスタンプも増える', (await page.locator('.stamp').count()) === 4);
+  await page.evaluate(() => history.replaceState(null, '', '?today=2027-01-01'));
+  await openForm(page);
+  check('入力の日付は開いた時点の今日', (await page.inputValue('#rf-date')) === '2027-01-01');
+  await page.click('#rf-cancel');
+  check('月が変わったら今月の表示に移る', (await text(page, '#month-label')) === '2027年1月');
+  await context.close();
+
+  // 大きな金額
+  const big = structuredClone(seed);
+  big.receipts.push({ id: 'rb', date: '2026-12-10', store: 'ハローズ', items: [item('旅行', 'special', 1234567)] });
+  ({ context, page, errors } = await open(big));
+  const cut = await page.locator('.day .amount').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).length);
+  check('大きな金額もカレンダーで切れない', cut === 0 && (await text(page, 'button.day[data-date="2026-12-10"]')).includes('1,234,567円'), String(cut));
+  await shot(page, '9-big');
+  await context.close();
+}
+
 try {
   await screens();
   await pace();
@@ -314,6 +359,7 @@ try {
   await receipts();
   await settings();
   await installable();
+  await safety();
 } catch (e) {
   failed += 1;
   console.log('FAIL 例外: ' + (e.stack || e));

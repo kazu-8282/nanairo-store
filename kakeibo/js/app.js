@@ -3,7 +3,7 @@ import {
   dayTotals, dailyTable, monthSummary, storeSummary, paceList, noMoneyDays, stampFor, daysInMonth,
   parseAmount, addTax, receiptTotal, suggestItems,
 } from './logic.js';
-import { load, save, newId, validateBackup, exportText } from './store.js';
+import { loadResult, save, newId, validateBackup, exportText } from './store.js';
 
 const $ = (sel) => document.querySelector(sel);
 const pad = (n) => String(n).padStart(2, '0');
@@ -35,8 +35,9 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+const loaded = loadResult();
 const today = todayString();
-export const state = { data: load(), ym: today.slice(0, 7), today };
+export const state = { data: loaded.data, ym: today.slice(0, 7), today };
 
 function shiftMonth(ym, delta) {
   const [y, m] = ym.split('-').map(Number);
@@ -84,6 +85,10 @@ function renderCalendar() {
     h('div', { class: 'cal-grid' }, cells),
     h('p', { class: 'cal-note' }, 'スタンプはお金を使わなかった日（ノーマネーデー）'),
   );
+  // 大きな金額がマスで切れないよう、入るまで文字を小さくする
+  for (const el of $('#screen-calendar').querySelectorAll('.amount')) {
+    for (let size = 9.5; el.scrollWidth > el.clientWidth && size >= 6; size -= 0.5) el.style.fontSize = `${size}px`;
+  }
 }
 
 function renderDaily() {
@@ -166,10 +171,33 @@ const categoryName = (id) => state.data.categories.find((c) => c.id === id)?.nam
 const longDate = (date) => `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
 let listFilter = null; // { date } か { store }
 
-function commit() {
-  save(state.data);
+const SAVE_FAILED = '保存できませんでした。iPhoneの空き容量を確認してください。';
+
+// データを変えて保存する。保存できなければ変える前に戻して false を返す。
+function change(mutate) {
+  const before = structuredClone(state.data);
+  mutate();
+  let ok = true;
+  try {
+    save(state.data);
+  } catch {
+    state.data = before;
+    ok = false;
+  }
+  render();
+  return ok;
+}
+
+// アプリを開いたまま日付が変わったときに、今日を取り直す
+function refreshToday() {
+  const now = todayString();
+  if (now === state.today) return;
+  if (state.ym === state.today.slice(0, 7)) state.ym = now.slice(0, 7);
+  state.today = now;
   render();
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday(); });
+window.addEventListener('pageshow', refreshToday);
 
 function renderReceiptList() {
   const { date, store } = listFilter;
@@ -269,6 +297,7 @@ function syncStore() {
 }
 
 function openForm({ receipt = null, date = null } = {}) {
+  refreshToday();
   editingId = receipt?.id ?? null;
   deleteArmed = false;
   $('#rf-title').textContent = receipt ? 'レシートを編集' : 'レシートを入力';
@@ -315,20 +344,23 @@ $('#rf-save').addEventListener('click', () => {
   const res = readForm();
   if (res.error) { $('#rf-msg').textContent = res.error; return; }
   const { date, store, items } = res;
-  let storeEntry = state.data.stores.find((s) => s.name === store);
-  if (!storeEntry) {
-    storeEntry = { name: store, taxExclusive: false };
-    state.data.stores.push(storeEntry);
-  }
-  if (editingId) {
-    const r = state.data.receipts.find((x) => x.id === editingId);
-    Object.assign(r, { date, store, items });
-  } else {
-    storeEntry.taxExclusive = $('#rf-tax-exclusive').checked;
-    state.data.receipts.push({ id: newId('r'), date, store, items });
-  }
+  const taxExclusive = $('#rf-tax-exclusive').checked;
+  const saved = change(() => {
+    let storeEntry = state.data.stores.find((s) => s.name === store);
+    if (!storeEntry) {
+      storeEntry = { name: store, taxExclusive: false };
+      state.data.stores.push(storeEntry);
+    }
+    if (editingId) {
+      const r = state.data.receipts.find((x) => x.id === editingId);
+      Object.assign(r, { date, store, items });
+    } else {
+      storeEntry.taxExclusive = taxExclusive;
+      state.data.receipts.push({ id: newId('r'), date, store, items });
+    }
+  });
+  if (!saved) { $('#rf-msg').textContent = SAVE_FAILED; return; }
   formDialog.close();
-  commit();
 });
 
 $('#rf-delete').addEventListener('click', () => {
@@ -337,9 +369,9 @@ $('#rf-delete').addEventListener('click', () => {
     $('#rf-delete').textContent = '本当に削除する';
     return;
   }
-  state.data.receipts = state.data.receipts.filter((r) => r.id !== editingId);
+  const saved = change(() => { state.data.receipts = state.data.receipts.filter((r) => r.id !== editingId); });
+  if (!saved) { $('#rf-msg').textContent = SAVE_FAILED; return; }
   formDialog.close();
-  commit();
 });
 
 $('#rf-cancel').addEventListener('click', () => formDialog.close());
@@ -360,15 +392,19 @@ function renderCategories() {
   $('#cat-list').replaceChildren(...state.data.categories.map((c) => {
     const name = h('input', { class: 'cat-name', type: 'text', maxlength: '8', 'aria-label': '分類の名前' });
     name.value = c.name;
+    const current = () => state.data.categories.find((x) => x.id === c.id);
     name.addEventListener('change', () => {
       const v = name.value.trim();
-      if (v) { c.name = v; commit(); }
-      name.value = c.name;
+      if (v) setSettingsMsg(change(() => { current().name = v; }) ? '' : SAVE_FAILED);
+      name.value = current().name;
     });
     const rate = h('select', { class: 'cat-rate', 'aria-label': '税率' }, [8, 10].map((r) => h('option', { value: r }, `${r}%`)));
     if (![8, 10].includes(c.taxRate)) rate.append(h('option', { value: c.taxRate }, `${c.taxRate}%`));
     rate.value = String(c.taxRate);
-    rate.addEventListener('change', () => { c.taxRate = Number(rate.value); commit(); });
+    rate.addEventListener('change', () => {
+      setSettingsMsg(change(() => { current().taxRate = Number(rate.value); }) ? '' : SAVE_FAILED);
+      rate.value = String(current().taxRate);
+    });
     return h('div', { class: 'cat-row' }, name, rate);
   }));
 }
@@ -389,9 +425,9 @@ $('#st-close').addEventListener('click', () => settingsDialog.close());
 
 $('#cat-add').addEventListener('click', () => {
   const used = state.data.categories.map((c) => /^c(\d+)$/.exec(c.id)).filter(Boolean).map((m) => Number(m[1]));
-  state.data.categories.push({ id: `c${Math.max(0, ...used) + 1}`, name: '新しい分類', taxRate: 10 });
-  commit();
+  const saved = change(() => { state.data.categories.push({ id: `c${Math.max(0, ...used) + 1}`, name: '新しい分類', taxRate: 10 }); });
   renderCategories();
+  if (!saved) { setSettingsMsg(SAVE_FAILED); return; }
   const input = $('#cat-list .cat-row:last-child .cat-name');
   input.focus();
   input.select();
@@ -438,12 +474,19 @@ $('#backup-import').addEventListener('change', async (e) => {
 
 $('#backup-confirm').addEventListener('click', () => {
   if (!pendingBackup) return;
-  state.data = pendingBackup;
+  const data = pendingBackup;
+  const saved = change(() => { state.data = data; });
   resetBackupUi();
-  commit();
   renderCategories();
-  setSettingsMsg('読み込みました');
+  setSettingsMsg(saved ? '読み込みました' : SAVE_FAILED);
 });
+
+if (loaded.problem) {
+  $('#notice').textContent = loaded.problem === 'broken'
+    ? '前の記録を読み込めませんでした。記録は消さずに、このiPhoneの中に残してあります。'
+    : 'このブラウザでは記録を保存できません。Safariの設定を確認してください。';
+  $('#notice').hidden = false;
+}
 
 render();
 markCurrent();

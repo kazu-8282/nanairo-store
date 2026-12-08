@@ -27,6 +27,7 @@ const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && 
 function checkShape(d) {
   if (!isObj(d) || d.version !== 1) return 'この家計簿のバックアップではありません';
   if (![d.categories, d.stores, d.receipts].every(Array.isArray)) return 'データの形が違います';
+  if (d.categories.length === 0) return '分類のデータが違います';
   for (const c of d.categories) {
     if (!isObj(c) || !isText(c.id) || !isText(c.name) || !Number.isFinite(c.taxRate) || c.taxRate < 0) return '分類のデータが違います';
   }
@@ -34,6 +35,7 @@ function checkShape(d) {
     if (!isObj(s) || !isText(s.name) || typeof s.taxExclusive !== 'boolean') return 'お店のデータが違います';
   }
   const catIds = new Set(d.categories.map((c) => c.id));
+  if (catIds.size !== d.categories.length) return '分類のデータが違います';
   for (const r of d.receipts) {
     if (!isObj(r) || !isText(r.id) || !isDate(r.date) || !isText(r.store) || !Array.isArray(r.items)) return 'レシートのデータが違います';
     for (const it of r.items) {
@@ -56,11 +58,25 @@ export function validateBackup(text) {
   return error ? { ok: false, error } : { ok: true, data };
 }
 
-export function load(storage = localStorage) {
-  const text = storage.getItem(STORAGE_KEY);
-  if (text === null) return defaultData();
-  const res = validateBackup(text);
-  return res.ok ? res.data : defaultData();
+// problem: null（正常）/ 'broken'（保存内容が読めない。元の文字は退避する）/ 'unavailable'（保存領域が使えない）
+export function loadResult(storage) {
+  try {
+    storage ??= localStorage;
+    const text = storage.getItem(STORAGE_KEY);
+    if (text === null) return { data: defaultData(), problem: null };
+    const res = validateBackup(text);
+    if (res.ok) return { data: res.data, problem: null };
+    try {
+      storage.setItem(STORAGE_KEY + '-broken', text);
+    } catch { /* 退避できなくても起動は続ける */ }
+    return { data: defaultData(), problem: 'broken' };
+  } catch {
+    return { data: defaultData(), problem: 'unavailable' };
+  }
+}
+
+export function load(storage) {
+  return loadResult(storage).data;
 }
 
 export function save(data, storage = localStorage) {
