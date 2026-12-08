@@ -17,6 +17,7 @@ export function defaultData() {
       { name: 'レディ', taxExclusive: false },
     ],
     receipts: [],
+    stamps: {}, // 日付 → 自分で押したスタンプ
   };
 }
 
@@ -27,6 +28,11 @@ const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && 
 function checkShape(d) {
   if (!isObj(d) || d.version !== 1) return 'この家計簿のバックアップではありません';
   if (![d.categories, d.stores, d.receipts].every(Array.isArray)) return 'データの形が違います';
+  d.stamps ??= {}; // スタンプ機能より前のデータ
+  if (!isObj(d.stamps)) return 'スタンプのデータが違います';
+  for (const [date, stamp] of Object.entries(d.stamps)) {
+    if (!isDate(date) || !isText(stamp) || stamp.length > 16) return 'スタンプのデータが違います';
+  }
   if (d.categories.length === 0) return '分類のデータが違います';
   for (const c of d.categories) {
     if (!isObj(c) || !isText(c.id) || !isText(c.name) || !Number.isFinite(c.taxRate) || c.taxRate < 0) return '分類のデータが違います';

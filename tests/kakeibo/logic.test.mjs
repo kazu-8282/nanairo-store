@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseAmount, addTax, receiptTotal, dayTotals, dailyTable, monthSummary,
-  storeSummary, paceList, noMoneyDays, stampFor, suggestItems,
+  storeSummary, paceList, STAMPS, suggestItems,
 } from '../../kakeibo/js/logic.js';
 
 const cats = [
@@ -122,28 +122,10 @@ test('paceList は月をまたいでも日数を正しく数え、前回が新�
   ]);
 });
 
-test('noMoneyDays は最初の記録日から昨日までの支出ゼロの日', () => {
-  const rs = [r('2026-12-03', 'A', [['a', 'food', 1]]), r('2026-12-05', 'A', [['a', 'food', 1]])];
-  assert.deepEqual(noMoneyDays(rs, '2026-12', '2026-12-07'), ['2026-12-04', '2026-12-06']);
-});
-
-test('noMoneyDays は記録がない場合や最初の記録より前の月では空', () => {
-  const rs = [r('2026-12-03', 'A', [['a', 'food', 1]])];
-  assert.deepEqual(noMoneyDays([], '2026-12', '2026-12-07'), []);
-  assert.deepEqual(noMoneyDays(rs, '2026-11', '2026-12-07'), []);
-  assert.deepEqual(noMoneyDays(rs, '2027-01', '2026-12-07'), []);
-});
-
-test('noMoneyDays は前の月から続く場合、月の1日から数える', () => {
-  const rs = [r('2026-11-28', 'A', [['a', 'food', 1]])];
-  assert.deepEqual(noMoneyDays(rs, '2026-12', '2026-12-03'), ['2026-12-01', '2026-12-02']);
-});
-
-test('stampFor は日付ごとに決まった絵文字を返す', () => {
-  const set = ['🐰', '🌸', '⭐', '🐱', '🍀', '🎀'];
-  assert.equal(stampFor('2026-12-06'), set[0]);
-  assert.equal(stampFor('2026-12-07'), set[1]);
-  assert.equal(stampFor('2026-12-07'), stampFor('2026-11-07'));
+test('STAMPS は選べる絵柄が6つ以上あり、重複しない', () => {
+  assert.ok(STAMPS.length >= 6);
+  assert.equal(new Set(STAMPS).size, STAMPS.length);
+  for (const st of ['🐰', '🌸', '⭐', '🐱', '🍀', '🎀']) assert.ok(STAMPS.includes(st));
 });
 
 test('suggestItems は最近使った順に、最新の分類つきで返す', () => {

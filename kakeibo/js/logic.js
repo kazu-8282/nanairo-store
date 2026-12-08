@@ -1,7 +1,8 @@
-// 集計・税・ペース・スタンプの計算。画面にも保存にも依存しない。
+// 集計・税・ペースの計算と、選べるスタンプの一覧。画面にも保存にも依存しない。
 // ym は 'YYYY-MM'、日付は 'YYYY-MM-DD'、金額は税込の円（整数）。
 
-const STAMPS = ['🐰', '🌸', '⭐', '🐱', '🍀', '🎀'];
+// ノーマネーデーに自分で押せるスタンプ
+export const STAMPS = ['🐰', '🌸', '⭐', '🐱', '🍀', '🎀', '💮', '🌷', '🍓', '🐻', '🌈', '👑'];
 const DAY_MS = 86400000;
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -114,22 +115,6 @@ export function paceList(receipts) {
     out.push({ name, intervalDays: Math.round(span / (sorted.length - 1)), lastDate, count: sorted.length });
   }
   return out.sort((a, b) => (a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0));
-}
-
-export function noMoneyDays(receipts, ym, today) {
-  if (receipts.length === 0) return [];
-  const first = receipts.reduce((min, r) => (r.date < min ? r.date : min), receipts[0].date);
-  const spent = new Set(receipts.map((r) => r.date));
-  const out = [];
-  for (let d = 1; d <= daysInMonth(ym); d++) {
-    const date = `${ym}-${pad(d)}`;
-    if (date >= first && date < today && !spent.has(date)) out.push(date);
-  }
-  return out;
-}
-
-export function stampFor(date) {
-  return STAMPS[Number(date.slice(8, 10)) % STAMPS.length];
 }
 
 export function suggestItems(receipts, text) {

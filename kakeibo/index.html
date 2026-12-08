@@ -44,6 +44,19 @@
     <button type="button" data-index="4">ペース</button>
   </nav>
 
+  <dialog id="day-menu" class="sheet">
+    <div class="sheet-head">
+      <h2 id="dm-title"></h2>
+      <button id="dm-close" class="nav" type="button" aria-label="閉じる">×</button>
+    </div>
+    <p class="hint">お金を使わなかった日に、好きなスタンプを押せます。</p>
+    <div id="dm-stamps"></div>
+    <div class="actions">
+      <button id="dm-clear" class="btn" type="button" hidden>スタンプを消す</button>
+      <button id="dm-receipt" class="btn" type="button">レシートを入力</button>
+    </div>
+  </dialog>
+
   <dialog id="receipt-list" class="sheet">
     <div class="sheet-head">
       <h2 id="rl-title"></h2>

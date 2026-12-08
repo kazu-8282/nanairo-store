@@ -225,3 +225,10 @@ dialog.sheet::backdrop { background: rgba(90, 74, 66, 0.35); }
 #backup-confirm { width: 100%; margin-top: 10px; }
 
 .notice { margin: 0; padding: 8px 14px; background: #fbe9d7; color: #8a5a2b; font-size: 12px; }
+
+/* スタンプを選ぶ */
+#dm-stamps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 8px 0 14px; }
+.stamp-choice { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font-size: 26px; padding: 0; }
+.stamp-choice[aria-pressed="true"] { border: 2px solid var(--pink); background: var(--pink-soft); }
+.stamp-choice:active { transform: scale(0.92); }
+#day-menu .actions .btn { flex: 1; }

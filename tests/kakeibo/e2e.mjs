@@ -72,8 +72,7 @@ async function screens() {
   check('複数店の日は件数と合計', d2.includes('2件') && d2.includes('2,300円'), d2);
   const d1 = await text(page, 'button.day[data-date="2026-12-01"]');
   check('1店の日は店名と金額', d1.includes('ハローズ') && d1.includes('713円'), d1);
-  const stamps = await page.locator('.stamp').evaluateAll((els) => els.map((e) => e.closest('[data-date]').dataset.date));
-  check('スタンプは 3・4・6日', JSON.stringify(stamps) === JSON.stringify(['2026-12-03', '2026-12-04', '2026-12-06']), JSON.stringify(stamps));
+  check('スタンプは自動では付かない', (await page.locator('.stamp').count()) === 0);
   check('日のマスは31個', (await page.locator('button.day').count()) === 31);
   const overflow = await page.locator('button.day').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
   check('カレンダーのマスから文字がはみ出さない', overflow === 0, String(overflow));
@@ -228,8 +227,9 @@ async function receipts() {
 
   // 記録のない日をタップすると、その日付で入力が開く
   await page.click('button.day[data-date="2026-11-10"]');
+  await page.click('#dm-receipt');
   await page.waitForSelector('#receipt-form[open]');
-  check('空の日をタップするとその日で入力', (await page.inputValue('#rf-date')) === '2026-11-10');
+  check('空の日からレシート入力を選ぶとその日で入力', (await page.inputValue('#rf-date')) === '2026-11-10');
   await page.click('#rf-cancel');
   check('横にはみ出さない（入力後）', (await page.evaluate(() => document.documentElement.scrollWidth)) <= 393);
   check('エラーなし（レシート）', errors.length === 0, errors.join(' | '));
@@ -334,7 +334,6 @@ async function safety() {
   ({ context, page, errors } = await open(seed));
   await page.evaluate(() => { history.replaceState(null, '', '?today=2026-12-08'); document.dispatchEvent(new Event('visibilitychange')); });
   check('日付が変わると今日の印が動く', (await page.locator('button.day.today').getAttribute('data-date')) === '2026-12-08');
-  check('日付が変わるとスタンプも増える', (await page.locator('.stamp').count()) === 4);
   await page.evaluate(() => history.replaceState(null, '', '?today=2027-01-01'));
   await openForm(page);
   check('入力の日付は開いた時点の今日', (await page.inputValue('#rf-date')) === '2027-01-01');
@@ -352,6 +351,50 @@ async function safety() {
   await context.close();
 }
 
+const openDayMenu = async (page, date) => { await page.click(`button.day[data-date="${date}"]`); await page.waitForSelector('#day-menu[open]'); };
+const menuOpen = (page) => page.locator('#day-menu[open]').count().then((n) => n === 1);
+const stampOn = (page, date) => page.locator(`button.day[data-date="${date}"] .stamp`).allInnerTexts().then((a) => a.join(''));
+
+async function stamps() {
+  const { context, page, errors } = await open(seed);
+  await openDayMenu(page, '2026-12-03');
+  check('日付が見出しに出る', (await text(page, '#dm-title')).includes('12月3日'));
+  check('スタンプを6つ以上から選べる', (await page.locator('.stamp-choice').count()) >= 6);
+  check('押していない日は「消す」を出さない', !(await page.isVisible('#dm-clear')));
+  await shot(page, '10-stamps');
+  const first = await text(page, '.stamp-choice >> nth=0');
+  await page.click('.stamp-choice >> nth=0');
+  check('スタンプを選ぶと閉じる', !(await menuOpen(page)));
+  check('選んだスタンプが付く', (await stampOn(page, '2026-12-03')) === first, await stampOn(page, '2026-12-03'));
+  check('ほかの日には付かない', (await page.locator('.stamp').count()) === 1);
+  await page.reload();
+  await page.waitForSelector('#month-label');
+  check('スタンプは読み込み直しても残る', (await stampOn(page, '2026-12-03')) === first);
+
+  await openDayMenu(page, '2026-12-03');
+  check('今のスタンプに印が付く', (await page.getAttribute('.stamp-choice >> nth=0', 'aria-pressed')) === 'true');
+  const second = await text(page, '.stamp-choice >> nth=1');
+  await page.click('.stamp-choice >> nth=1');
+  check('スタンプを変えられる', (await stampOn(page, '2026-12-03')) === second && second !== first);
+
+  await openDayMenu(page, '2026-12-03');
+  await page.click('#dm-clear');
+  check('スタンプを消せる', !(await menuOpen(page)) && (await page.locator('.stamp').count()) === 0);
+
+  // スタンプを押した日にレシートを入れると、スタンプより記録を見せる
+  await openDayMenu(page, '2026-12-04');
+  await page.click('.stamp-choice >> nth=2');
+  await openDayMenu(page, '2026-12-04');
+  await page.click('#dm-receipt');
+  await page.waitForSelector('#receipt-form[open]');
+  check('メニューからその日のレシート入力へ', (await page.inputValue('#rf-date')) === '2026-12-04' && !(await menuOpen(page)));
+  await page.fill('.rf-row .rf-amount', '100');
+  await page.click('#rf-save');
+  check('買い物をした日はスタンプを出さない', (await stampOn(page, '2026-12-04')) === '' && (await text(page, 'button.day[data-date="2026-12-04"]')).includes('100円'));
+  check('エラーなし（スタンプ）', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 try {
   await screens();
   await pace();
@@ -360,6 +403,7 @@ try {
   await settings();
   await installable();
   await safety();
+  await stamps();
 } catch (e) {
   failed += 1;
   console.log('FAIL 例外: ' + (e.stack || e));

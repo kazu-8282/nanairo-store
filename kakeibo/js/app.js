@@ -1,6 +1,6 @@
 // 画面の描画とイベント。データが変わるたびに render() で全部描き直す。
 import {
-  dayTotals, dailyTable, monthSummary, storeSummary, paceList, noMoneyDays, stampFor, daysInMonth,
+  dayTotals, dailyTable, monthSummary, storeSummary, paceList, STAMPS, daysInMonth,
   parseAmount, addTax, receiptTotal, suggestItems,
 } from './logic.js';
 import { loadResult, save, newId, validateBackup, exportText } from './store.js';
@@ -59,7 +59,7 @@ function renderHeader() {
 function renderCalendar() {
   const { receipts } = state.data;
   const totals = dayTotals(receipts, state.ym);
-  const stamps = new Set(noMoneyDays(receipts, state.ym, state.today));
+  const { stamps } = state.data;
   const [y, m] = state.ym.split('-').map(Number);
   const firstWeekday = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
 
@@ -74,7 +74,7 @@ function renderCalendar() {
       h('span', { class: 'num' }, d),
       t && h('span', { class: 'store' }, t.stores.length === 1 ? t.stores[0] : `${t.stores.length}件`),
       t && h('span', { class: 'amount' }, yen(t.total)),
-      !t && stamps.has(date) && h('span', { class: 'stamp', title: 'ノーマネーデー' }, stampFor(date)),
+      !t && stamps[date] && h('span', { class: 'stamp', title: 'ノーマネーデー' }, stamps[date]),
     ));
   }
   while (cells.length % 7 !== 0) cells.push(h('div', { class: 'cal-blank' }));
@@ -83,7 +83,7 @@ function renderCalendar() {
   $('#screen-calendar').replaceChildren(
     h('div', { class: 'weekdays' }, weekdays),
     h('div', { class: 'cal-grid' }, cells),
-    h('p', { class: 'cal-note' }, 'スタンプはお金を使わなかった日（ノーマネーデー）'),
+    h('p', { class: 'cal-note' }, '記録のない日をタップすると、ノーマネーデーのスタンプを押せます'),
   );
   // 大きな金額がマスで切れないよう、入るまで文字を小さくする
   for (const el of $('#screen-calendar').querySelectorAll('.amount')) {
@@ -233,12 +233,44 @@ $('#screen-calendar').addEventListener('click', (e) => {
   if (!day) return;
   const { date } = day.dataset;
   if (state.data.receipts.some((r) => r.date === date)) openList({ date });
-  else openForm({ date });
+  else openDayMenu(date);
 });
 $('#screen-stores').addEventListener('click', (e) => {
   const row = e.target.closest('.store-row');
   if (row) openList({ store: row.dataset.store });
 });
+
+// ---- 記録のない日のメニュー（スタンプを押す・レシートを入力） ----
+const dayMenu = $('#day-menu');
+let menuDate = null;
+
+function setStamp(stamp) {
+  const date = menuDate;
+  const saved = change(() => {
+    if (stamp) state.data.stamps[date] = stamp;
+    else delete state.data.stamps[date];
+  });
+  dayMenu.close();
+  if (!saved) {
+    $('#notice').textContent = SAVE_FAILED;
+    $('#notice').hidden = false;
+  }
+}
+
+function openDayMenu(date) {
+  menuDate = date;
+  const current = state.data.stamps[date];
+  $('#dm-title').textContent = longDate(date);
+  $('#dm-stamps').replaceChildren(...STAMPS.map((st) => h('button', {
+    class: 'stamp-choice', type: 'button', 'aria-pressed': String(st === current), 'aria-label': `スタンプ ${st}`, onclick: () => setStamp(st),
+  }, st)));
+  $('#dm-clear').hidden = !current;
+  dayMenu.showModal();
+}
+
+$('#dm-close').addEventListener('click', () => dayMenu.close());
+$('#dm-clear').addEventListener('click', () => setStamp(null));
+$('#dm-receipt').addEventListener('click', () => { dayMenu.close(); openForm({ date: menuDate }); });
 
 // ---- レシートの入力・編集 ----
 let editingId = null;

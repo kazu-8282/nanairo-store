@@ -105,3 +105,28 @@ test('validateBackup は分類が空・重複のデータを断る', () => {
   assert.equal(validateBackup(broken((d) => { d.categories = []; d.receipts = []; })).ok, false);
   assert.equal(validateBackup(broken((d) => { d.categories.push({ id: 'food', name: 'x', taxRate: 8 }); })).ok, false);
 });
+
+test('初期データのスタンプは空', () => {
+  assert.deepEqual(defaultData().stamps, {});
+});
+
+test('スタンプのない古いデータは、空のスタンプを足して読み込む', () => {
+  const old = sample();
+  delete old.stamps;
+  const res = validateBackup(JSON.stringify(old));
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.stamps, {});
+  assert.deepEqual(loadResult(fakeStorage({ [STORAGE_KEY]: JSON.stringify(old) })).data.stamps, {});
+});
+
+test('スタンプつきのデータを保存して読める', () => {
+  const d = { ...sample(), stamps: { '2026-12-03': '🐰' } };
+  assert.deepEqual(validateBackup(exportText(d)).data.stamps, { '2026-12-03': '🐰' });
+});
+
+test('validateBackup はおかしなスタンプを断る', () => {
+  assert.equal(validateBackup(broken((d) => { d.stamps = { '12/3': '🐰' }; })).ok, false);
+  assert.equal(validateBackup(broken((d) => { d.stamps = { '2026-12-03': 5 }; })).ok, false);
+  assert.equal(validateBackup(broken((d) => { d.stamps = { '2026-12-03': 'x'.repeat(20) }; })).ok, false);
+  assert.equal(validateBackup(broken((d) => { d.stamps = ['🐰']; })).ok, false);
+});
